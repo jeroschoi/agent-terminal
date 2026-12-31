@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>agent-terminal</title>
+    <link rel="stylesheet" href="/src/style.css" />
+    <!-- 첫 그림 전에 배색을 정한다. app.ts 를 기다리면 다크 설정인데도 흰 화면이 한 번 번쩍인다. 열쇠는 app.ts 의 THEME_KEY 와 같다. -->
+    <script>
+      try {
+        var m = localStorage.getItem("at.theme");
+        document.documentElement.dataset.theme =
+          m === "light" || m === "dark" ? m : matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+      } catch (e) { document.documentElement.dataset.theme = "light"; }
+    </script>
+  </head>
+  <body>
+    <div id="titlebar">
+      <span class="toggle-wrap">
+        <button id="sidebar-toggle" aria-expanded="true" title="사이드바 표시/숨기기(⌘B)">
+          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+            <rect class="pane" x="1.7" y="2.7" width="3.7" height="10.6" rx="1.3"/>
+            <rect x="1" y="2" width="14" height="12" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.2"/>
+            <line x1="6" y1="2" x2="6" y2="14" stroke="currentColor" stroke-width="1.2"/>
+          </svg>
+        </button>
+        <span id="sidebar-status" hidden></span>
+      </span>
+      <span class="brand">agent-terminal</span>
+      <span id="title-group" class="badge"></span>
+      <span id="title-cwd"></span>
+      <span id="title-ws"></span>
+      <span id="title-branch" class="branch"></span>
+      <!-- 현재 세션 찾기(⌘F). 단축키를 못 쓰는 폰 브라우저와, 웹만 먼저 갈아 끼워 Edit 메뉴가 아직 없는 앱에서도 열 수 있게 버튼을 둔다. -->
+      <button id="find-toggle" title="현재 세션에서 찾기 (⌘F)">찾기</button>
+      <!-- 작업 패널 켜기/끄기. 켜 두면 현재 세션이 알려 온 목표·작업 목록이 있을 때만 패널이 나타난다. 글자 옆 숫자는 끝난 작업/전체. -->
+      <button id="goals-toggle" aria-pressed="true" title="작업 패널 (⌘E) — 세션이 알려 온 목표와 작업 목록 · 클릭: 켜기/끄기">작업</button>
+      <!-- 관찰자 패널 토글. 세션에 주입하지 않고 transcript 를 근거로 묻는 대화(⌘J). -->
+      <button id="observer-toggle" aria-pressed="false" title="관찰자 패널 (⌘J) — 세션을 건드리지 않고 세션에 대해 묻기">관찰자</button>
+    </div>
+    <div id="app">
+      <aside id="sidebar">
+        <header>
+          <span class="section">Workspaces</span>
+          <span class="header-actions">
+            <button id="raise-toggle" aria-pressed="true">⇡</button>
+            <button id="new-workspace" title="폴더를 지정해 새 워크스페이스 (⇧⌘N)">+</button>
+          </span>
+        </header>
+        <!-- 워크스페이스 찾기(⇧⌘F): 제목·디렉토리·브랜치·계정·에이전트 세션으로 목록을 거른다. ↑↓ 로 고르고 Enter 로 연다. -->
+        <div id="ws-search-row">
+          <input id="ws-search" type="search" placeholder="워크스페이스 찾기 (⇧⌘F)" autocomplete="off" spellcheck="false" />
+          <span id="ws-search-count"></span>
+        </div>
+        <ul id="workspaces"></ul>
+        <!-- 새 워크스페이스가 쓸 Claude 계정. 여기서 고른 값이 ⌘N·⌘T·+ 버튼에 모두 적용된다(등록된 계정이 없으면 숨는다). -->
+        <footer id="sidebar-footer" hidden>
+          <label for="account-select">Claude 계정</label>
+          <select id="account-select" title="새 워크스페이스가 쓸 Claude 계정"></select>
+        </footer>
+      </aside>
+      <div id="sidebar-resizer" title="끌어서 사이드바 폭 조절 · 더블클릭: 기본 폭"></div>
+      <main id="main">
+        <div id="empty">워크스페이스를 만들거나 선택하세요</div>
+        <!-- 맨 위·맨 아래 이동(⌘PgUp·⌘PgDn) 안내. 전체화면 앱에서 이동이 몇 초 걸리는 동안 보인다. -->
+        <div id="jump-status" hidden></div>
+        <!-- 현재 세션 찾기(⌘F): 이 터미널의 스크롤백과 화면에서 찾는다. Enter 위로 · ⇧⏎ 아래로 · Esc 닫기. -->
+        <div id="term-search" hidden>
+          <input id="term-search-input" type="text" placeholder="이 세션에서 찾기" autocomplete="off" spellcheck="false" />
+          <span id="term-search-count"></span>
+          <button id="term-search-case" type="button" aria-pressed="false" title="대소문자 구분">Aa</button>
+          <button id="term-search-regex" type="button" aria-pressed="false" title="정규식">.*</button>
+          <button id="term-search-prev" type="button" title="위로 (Enter · ⌘G)">↑</button>
+          <button id="term-search-next" type="button" title="아래로 (⇧⏎ · ⇧⌘G)">↓</button>
+          <button id="term-search-close" type="button" title="닫기 (Esc)">×</button>
+          <!-- 전체화면 Claude 에서는 터미널에 지금 화면만 있으므로, 데몬이 세션 기록 전체에서 찾은 항목을 여기 최신순으로 보인다. -->
+          <div id="term-search-results" hidden>
+            <div id="tsr-head"></div>
+            <ul id="tsr-list"></ul>
+          </div>
+        </div>
+      </main>
+      <!-- 작업 패널: 현재 세션이 스스로 알려 온 목표와 작업 목록(터미널 출력의 OSC 7420, src/goals.ts). 읽기 전용이고 목록이 있을 때만 나타난다. -->
+      <aside id="goals" hidden>
+        <div id="goals-resizer" title="끌어서 작업 패널 폭 조절 · 더블클릭: 기본 폭"></div>
+        <header>
+          <span class="title">작업</span>
+          <span id="goals-ws" class="sub"></span>
+          <span id="goals-count" class="count"></span>
+          <button id="goals-close" type="button" title="작업 패널 끄기 — 타이틀바의 «작업» 버튼으로 다시 켠다">×</button>
+        </header>
+        <div id="goals-body"></div>
+      </aside>
+      <!-- 관찰자: 현재 워크스페이스의 에이전트 세션 기록(transcript)만 근거로 답하는 별도 대화. 세션에는 아무것도 넣지 않는다.
+           입력창이 있는 non-modal 패널이라 Escape 닫기를 두지 않는다(입력 중인 글이 날아간다 — 2026-09-10 사례). -->
+      <aside id="observer" hidden>
+        <header>
+          <span class="title">관찰자</span>
+          <span id="observer-ws" class="sub"></span>
+          <span class="header-actions">
+            <button id="observer-clear" type="button" title="이 워크스페이스의 관찰자 스레드와 세션을 지운다">지우기</button>
+            <button id="observer-close" type="button" title="닫기 (⌘J)">×</button>
+          </span>
+        </header>
+        <div id="observer-meta" class="note"></div>
+        <div id="observer-messages"><div class="ohint">세션을 건드리지 않고 세션에 대해 묻습니다. 답은 이 워크스페이스의 세션 기록만 근거로 합니다.</div></div>
+        <form id="observer-form">
+          <textarea id="observer-input" rows="2" placeholder="이 세션에 대해 묻기 — Enter 전송 · ⇧⏎ 줄바꿈" autocomplete="off" spellcheck="false"></textarea>
+          <button type="submit" id="observer-send">묻기</button>
+        </form>
+      </aside>
+    </div>
+    <footer id="statusbar">
+      <span id="conn"><span class="dot"></span><span id="conn-text">connecting…</span></span>
+      <span id="status-ws"></span>
+      <span class="spacer"></span>
+      <!-- 현재 워크스페이스 계정의 Claude 한도 잔량(데몬이 .claude.json 을 감시해 보냄). 누르면 모든 계정의 잔량 패널이 열린다. 옛 데몬이면 비어 숨는다. -->
+      <button id="status-usage" hidden title="Claude 한도 잔량 · 클릭: 모든 계정 보기"></button>
+      <span id="status-size"></span>
+      <span class="hint">⌘N 새 워크스페이스 · ⇧⌘N 폴더 지정 · ⌘F 찾기 · ⇧⌘F 워크스페이스 찾기 · ⇧⏎ 줄바꿈</span>
+    </footer>
+    <!-- 모든 계정의 Claude 한도 잔량. 상태 바의 잔량 버튼으로 열고, 계정 줄을 누르면 그 계정으로 새 워크스페이스를 연다. -->
+    <div id="usage-panel" hidden>
+      <div class="usage-head"><span class="title">Claude 한도 잔량</span><span class="note">계정을 누르면 그 계정으로 새 워크스페이스</span></div>
+      <ul id="usage-list"></ul>
+    </div>
+    <dialog id="new-ws">
+      <form method="dialog">
+        <label>워크스페이스 디렉토리<input id="new-ws-cwd" type="text" value="~/IdeaProjects/" autocomplete="off" spellcheck="false" /></label>
+        <label id="new-ws-account-row" hidden>Claude 계정<select id="new-ws-account"><option value="">(기본 계정 · ~/.claude)</option></select></label>
+        <div class="actions"><button value="cancel" type="button" id="new-ws-cancel">취소</button><button value="ok" type="submit">만들기</button></div>
+      </form>
+    </dialog>
+    <dialog id="close-ws">
+      <form method="dialog">
+        <p id="close-ws-msg"></p>
+        <p class="note">이 워크스페이스의 셸과 그 안에서 실행 중인 프로세스가 모두 종료됩니다. Enter 닫기 · Esc 취소</p>
+        <!-- 기본 선택은 닫기: showModal 이 autofocus 버튼에 포커스를 주므로 Enter 가 곧 닫기다. Esc 는 dialog 기본 동작으로 취소. -->
+        <div class="actions"><button value="cancel" type="button" id="close-ws-cancel">취소</button><button value="ok" type="submit" class="danger" id="close-ws-ok" autofocus>닫기</button></div>
+      </form>
+    </dialog>
+    <!-- 이 브라우저가 아직 페어링되지 않았을 때 (원격 기기). 맥 화면의 코드를 입력하면 기기 키가 만들어진다. -->
+    <dialog id="pair-dialog">
+      <form method="dialog">
+        <p class="title">이 기기를 페어링</p>
+        <p class="note">맥의 agent-terminal 에서 [기기 페어링] 을 눌러 나온 코드를 입력하세요. 코드는 5분간 유효합니다.</p>
+        <label>페어링 코드<input id="pair-code" type="text" placeholder="XXXX-XXXX" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="9" /></label>
+        <label>이 기기 이름<input id="pair-name" type="text" autocomplete="off" maxlength="64" /></label>
+        <p id="pair-error" class="error"></p>
+        <div class="actions"><button value="ok" type="submit">페어링</button></div>
+      </form>
+    </dialog>
+    <!-- 페어링된 기기에서 새 기기를 추가하거나 기기를 폐기한다. -->
+    <dialog id="devices-dialog">
+      <div class="devices-body">
+        <section>
+          <p class="title">새 기기 추가</p>
+          <div id="pair-offer" class="pair-offer">
+            <div class="code-box"><span id="offer-code">--------</span><span id="offer-timer" class="note"></span></div>
+            <canvas id="offer-qr" width="180" height="180"></canvas>
+          </div>
+          <p class="note">폰 브라우저에서 아래 주소 중 하나를 열고, 코드를 입력하세요.</p>
+          <ul id="offer-hosts" class="hosts"></ul>
+          <button id="offer-refresh" type="button">새 코드 발급</button>
+        </section>
+        <section>
+          <p class="title">페어링된 기기</p>
+          <ul id="device-list" class="devices"></ul>
+        </section>
+      </div>
+      <div class="actions"><button id="devices-close" type="button">닫기</button></div>
+    </dialog>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

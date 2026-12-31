@@ -1,0 +1,45 @@
+{
+  "name": "@agent-terminal/desktop",
+  "version": "0.0.1",
+  "private": true,
+  "main": "dist/main.js",
+  "scripts": {
+    "build": "tsup src/main.ts --format cjs --target node22 --external electron --out-dir dist",
+    "dev": "pnpm build && electron .",
+    "start": "electron .",
+    "package:mac": "electron-builder --mac dir --arm64",
+    "dist:mac": "electron-builder --mac dmg zip --arm64 -c.directories.output=release-dist",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "build": {
+    "appId": "io.github.jeroschoi.agent-terminal",
+    "productName": "agent-terminal",
+    "directories": { "output": "release" },
+    "files": ["dist/**", "package.json"],
+    "extraResources": [
+      { "from": "../daemon/dist", "to": "daemon/dist" },
+      { "from": "../web/dist", "to": "web/dist" },
+      { "from": "../slack-bridge/dist", "to": "slack-bridge/dist" },
+      { "from": "../../docs", "to": "docs", "filter": ["GUIDE.html", "GUIDE.md"] },
+      {
+        "from": "../../node_modules/node-pty",
+        "to": "daemon/node_modules/node-pty",
+        "filter": ["**/*", "!src/**", "!deps/**", "!scripts/**", "!prebuilds/win32-*/**", "!prebuilds/darwin-x64/**"]
+      }
+    ],
+    "asar": true,
+    "npmRebuild": false,
+    "mac": {
+      "icon": "build/icon.icns",
+      "target": [{ "target": "dir", "arch": ["arm64"] }],
+      "identity": "-",
+      "category": "public.app-category.developer-tools"
+    }
+  },
+  "devDependencies": {
+    "@types/node": "^22.7.0",
+    "electron": "44.3.0",
+    "electron-builder": "^26.15.3",
+    "tsup": "^8.3.0"
+  }
+}

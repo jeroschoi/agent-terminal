@@ -1,0 +1,49 @@
+{
+  "name": "agent-terminal",
+  "private": true,
+  "version": "0.0.1",
+  "packageManager": "pnpm@10.18.2",
+  "scripts": {
+    "dev": "pnpm -r --parallel run dev",
+    "build": "pnpm -r run build",
+    "start": "node apps/daemon/dist/index.cjs",
+    "typecheck": "pnpm -r run typecheck",
+    "postinstall": "node scripts/postinstall.mjs",
+    "test:smoke": "tsx scripts/smoke.mts",
+    "test:integration": "tsx scripts/integration.mts",
+    "desktop": "pnpm --filter @agent-terminal/desktop start",
+    "pack:mac": "pnpm build && pnpm --filter @agent-terminal/desktop package:mac",
+    "dist:mac": "pnpm build && pnpm --filter @agent-terminal/desktop dist:mac",
+    "test:pairing": "tsx scripts/pairing.mts",
+    "test:unit": "pnpm --filter @agent-terminal/protocol test",
+    "test:agents": "tsx scripts/agents.mts",
+    "test:goals": "tsx scripts/goals.mts",
+    "test:spawn": "tsx scripts/spawn.mts",
+    "test:codex": "tsx scripts/codex.mts",
+    "test:claude-hook": "tsx scripts/claude-hook.mts",
+    "test:accounts": "tsx scripts/accounts.mts",
+    "test:usage": "tsx scripts/usage.mts",
+    "test:observer": "tsx scripts/observer.mts",
+    "test:resume": "tsx scripts/resume.mts",
+    "test:failover": "tsx scripts/failover.mts",
+    "test:slack-bridge": "tsx scripts/slack-bridge.mts",
+    "codex:hooks": "tsx scripts/codex-hooks.mts",
+    "claude:hooks": "tsx scripts/claude-hooks.mts",
+    "bridge": "node apps/slack-bridge/dist/index.cjs",
+    "at": "tsx scripts/at.mts",
+    "test:slack-watch": "tsx scripts/slack-watch.mts"
+  },
+  "devDependencies": {
+    "@agent-terminal/protocol": "workspace:*",
+    "tsx": "4.23.13",
+    "typescript": "^5.6.0",
+    "ws": "^8.18.0"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "electron",
+      "esbuild",
+      "node-pty"
+    ]
+  }
+}
